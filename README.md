@@ -2,7 +2,7 @@
 
 Teleprompter web gratuito que funciona en el ordenador y en el móvil, sin instalar nada.
 
-**Ábrelo aquí:** https://eduardoaljiim.github.io/teleprompter/
+**Ábrelo aquí:** https://gtx-1080.github.io/teleprompter/
 
 ![Icono](icono.png)
 

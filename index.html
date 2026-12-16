@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Teleprompter">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="icon" href="icono.png">
+<link rel="manifest" href="manifest.json">
+<title>Teleprompter</title>
+<style>
+  :root {
+    --fondo: #0d0f12;
+    --panel: #171a1f;
+    --borde: #2a2f37;
+    --texto: #e9ecf1;
+    --suave: #8b93a1;
+    --acento: #ffcc33;
+    --size: 64px;
+    --linea: 1.45;
+    --margen: 12%;
+    --color-texto: #ffffff;
+    --marca: 35%;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto);
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+
+  /* ---------- Pantalla de edición ---------- */
+  #editor { display: grid; grid-template-columns: 1fr 340px; height: 100%; }
+  #editor.oculto, #prompter.oculto { display: none; }
+  .zona-texto { display: flex; flex-direction: column; padding: 24px; gap: 12px; min-width: 0; }
+  .cabecera { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .cabecera h1 { font-size: 20px; margin: 0 auto 0 0; font-weight: 600; }
+  .info { color: var(--suave); font-size: 14px; }
+  textarea#guion { flex: 1; resize: none; background: var(--panel); border: 1px solid var(--borde);
+    border-radius: 10px; padding: 18px; font-size: 18px; line-height: 1.6; outline: none; }
+  textarea#guion:focus { border-color: #4a5260; }
+  .ayuda { color: var(--suave); font-size: 13px; line-height: 1.5; }
+  .ayuda b { color: var(--texto); font-weight: 600; }
+
+  aside { background: var(--panel); border-left: 1px solid var(--borde); padding: 20px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 16px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--suave); margin: 8px 0 0; }
+  .campo { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .campo .fila { display: flex; justify-content: space-between; }
+  .campo .valor { color: var(--acento); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--acento); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  .check input { accent-color: var(--acento); width: 16px; height: 16px; }
+  select { background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 8px; }
+  input[type=color] { width: 100%; height: 32px; border: 1px solid var(--borde); border-radius: 6px; background: none; }
+
+  .btn { background: #232830; border: 1px solid var(--borde); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .btn:hover { background: #2c323c; }
+  .btn.principal { background: var(--acento); color: #111; border: none; font-weight: 700; font-size: 17px; padding: 14px; }
+  .btn.principal:hover { filter: brightness(1.08); }
+
+  /* ---------- Pantalla del teleprompter ---------- */
+  #prompter { position: fixed; inset: 0; background: #000; overflow: hidden; cursor: none;
+    touch-action: none; -webkit-user-select: none; user-select: none; }
+  #prompter.raton { cursor: default; }
+  #volteo { position: absolute; inset: 0; }
+  #volteo.espejo-h { transform: scaleX(-1); }
+  #volteo.espejo-v { transform: scaleY(-1); }
+  #volteo.espejo-h.espejo-v { transform: scale(-1, -1); }
+  #rodillo { position: absolute; left: var(--margen); right: var(--margen); top: 0; will-change: transform; }
+  #rodillo .texto { font-size: var(--size); line-height: var(--linea); color: var(--color-texto);
+    font-weight: 600; white-space: pre-wrap; word-wrap: break-word; }
+  #rodillo.centrado .texto { text-align: center; }
+  .relleno { height: 100vh; }
+  .w { transition: opacity .25s; }
+  .w.leida { opacity: .35; }
+  .nota { color: var(--acento); font-weight: 400; font-style: italic; font-size: .7em; }
+  .pausa { color: #5fb3ff; font-weight: 400; }
+
+  /* Banda de lectura */
+  #banda { position: absolute; left: 0; right: 0; top: var(--marca); transform: translateY(-50%);
+    height: calc(var(--size) * var(--linea) * 1.1); pointer-events: none;
+    border-top: 2px solid rgba(255,204,51,.55); border-bottom: 2px solid rgba(255,204,51,.55);
+    background: rgba(255,204,51,.06); }
+  #banda::before, #banda::after { content: "▶"; position: absolute; top: 50%; transform: translateY(-50%);
+    color: var(--acento); font-size: 28px; left: 10px; }
+  #banda::after { content: "◀"; left: auto; right: 10px; }
+  #prompter.sin-banda #banda { display: none; }
+  .sombra { position: absolute; left: 0; right: 0; pointer-events: none; }
+  .sombra.arriba { top: 0; height: 18%; background: linear-gradient(#000, transparent); }
+  .sombra.abajo { bottom: 0; height: 18%; background: linear-gradient(transparent, #000); }
+
+  /* Barra inferior (no se voltea) */
+  #barra { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 6px;
+    padding: 10px 18px calc(10px + env(safe-area-inset-bottom)); font-size: 15px; color: #cfd4dc;
+    background: rgba(0,0,0,.9); transition: opacity .4s; }
+  #barra.escondida { opacity: 0; pointer-events: none; }
+  #barra .info-fila { display: flex; gap: 18px; align-items: center; }
+  #barra .sep { flex: 1; }
+  .mandos { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .mandos button { background: #1f242b; border: 1px solid #3a414c; border-radius: 10px; min-width: 48px; height: 46px;
+    padding: 0 12px; font-size: 18px; color: #fff; cursor: pointer; touch-action: manipulation; }
+  .mandos button:active { background: #353c47; }
+  .mandos .grupo { display: flex; align-items: center; gap: 4px; background: #15191e; border-radius: 12px; padding: 3px; }
+  .mandos .grupo span { min-width: 44px; text-align: center; font-size: 13px; color: var(--suave); }
+  .mandos .play { background: var(--acento); color: #111; border: none; min-width: 64px; font-weight: 700; }
+  .mandos .rojo { color: #ff6b5f; }
+  .mandos .grabando { background: #c62828; border-color: #c62828; color: #fff; }
+  .solo-tactil { display: none; }
+  @media (hover: none) {
+    .solo-teclado { display: none !important; }
+    .solo-tactil { display: revert; }
+  }
+  #progreso { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--acento); width: 0; }
+  .estado-voz { color: #7ee787; }
+  .estado-voz.off { color: var(--suave); }
+
+  #cuenta { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    font-size: 30vh; font-weight: 800; color: var(--acento); background: rgba(0,0,0,.6); }
+  #aviso { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(30,34,40,.95);
+    border: 1px solid var(--borde); padding: 10px 18px; border-radius: 8px; font-size: 16px; display: none; }
+  #pausado { position: absolute; top: 20px; right: 24px; font-size: 18px; color: var(--acento); display: none; }
+
+  /* ---------- Grabación ---------- */
+  .camara-previa { width: 100%; border-radius: 8px; background: #000; display: none; transform: scaleX(-1);
+    border: 1px solid var(--borde); }
+  .camara-previa.vertical { aspect-ratio: 9 / 16; object-fit: cover; max-height: 320px; margin: 0 auto; width: auto; }
+  .fila-botones { display: flex; gap: 8px; }
+  .fila-botones .btn { flex: 1; }
+  .nota-peq { color: var(--suave); font-size: 12px; line-height: 1.4; }
+  #miniatura { position: absolute; right: 18px; bottom: 56px; width: 22vw; max-width: 360px; border-radius: 10px;
+    border: 2px solid #333; transform: scaleX(-1); display: none; background: #000; }
+  #miniatura.vertical { width: auto; height: 38vh; aspect-ratio: 9 / 16; object-fit: cover; }
+  #rec { position: absolute; top: 18px; left: 24px; font-size: 18px; font-weight: 700; color: #fff; display: none;
+    align-items: center; gap: 8px; background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 8px; }
+  #rec::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #ff3b30;
+    animation: parpadeo 1s infinite; }
+  @keyframes parpadeo { 50% { opacity: .2; } }
+
+  #revision { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center;
+    justify-content: center; z-index: 10; }
+  #revision .caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px; max-width: 90vw; max-height: 92vh; }
+  #revision video { max-width: 80vw; max-height: 68vh; border-radius: 8px; background: #000; }
+  #revision h3 { margin: 0; font-size: 18px; }
+  #revision .fila-botones .btn { padding: 12px; }
+  .btn.peligro { color: #ff8a80; }
+
+  /* ---------- Pantallas estrechas (móvil) ---------- */
+  #pausado, #rec { top: calc(18px + env(safe-area-inset-top)); }
+  @media (max-width: 820px) {
+    html, body { height: auto; min-height: 100%; }
+    #editor { grid-template-columns: 1fr; height: auto; min-height: 100dvh; }
+    .zona-texto { padding: calc(14px + env(safe-area-inset-top)) 14px 10px; }
+    textarea#guion { flex: none; height: 42dvh; font-size: 17px; padding: 14px; }
+    aside { border-left: none; border-top: 1px solid var(--borde); padding: 16px 14px calc(90px + env(safe-area-inset-bottom)); overflow: visible; }
+    #empezar { position: fixed; left: 14px; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5;
+      box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+    #barra .info-fila { font-size: 13px; gap: 12px; }
+    #barra .atajos { display: none; }
+    .mandos button { height: 50px; min-width: 50px; }
+    #miniatura { width: 30vw; bottom: calc(150px + env(safe-area-inset-bottom)); right: 10px; }
+    #miniatura.vertical { height: 26vh; }
+    #revision .caja { padding: 14px; }
+    #revision video { max-width: 100%; max-height: 60dvh; }
+    #revision .fila-botones { flex-direction: column; }
+    select, input, textarea { font-size: 16px; } /* evita que el iPhone haga zoom al tocar */
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= EDITOR ================= -->
+<section id="editor">
+  <div class="zona-texto">
+    <div class="cabecera">
+      <h1>Teleprompter</h1>
+      <span class="info" id="cuenta-palabras">0 palabras</span>
+      <label class="btn">Abrir .txt<input type="file" id="archivo" accept=".txt,.md,text/plain" hidden></label>
+      <button class="btn" id="limpiar">Vaciar</button>
+    </div>
+    <textarea id="guion" spellcheck="false" placeholder="Pega aquí tu guion…&#10;&#10;[Texto entre corchetes = notas para ti, salen en amarillo y no se leen]&#10;// = pausa"></textarea>
+    <div class="ayuda">
+      <b>Notas:</b> lo que pongas entre <b>[corchetes]</b> sale en amarillo pequeño (no se lee). <b>//</b> marca una pausa.
+      &nbsp;·&nbsp; El guion se guarda solo en este ordenador.
+    </div>
+  </div>
+
+  <aside>
+    <button class="btn principal" id="empezar">▶ Empezar<span class="solo-teclado"> &nbsp;(Ctrl+Enter)</span></button>
+
+    <h2>Grabación</h2>
+    <label class="check"><input type="checkbox" id="grabar"> Grabarme con la cámara mientras leo</label>
+    <label class="campo">
+      <span class="fila">Formato</span>
+      <select id="formato">
+        <option value="horizontal">Horizontal 16:9 (vídeo largo)</option>
+        <option value="vertical">Vertical 9:16 (Short, recorta el centro)</option>
+      </select>
+    </label>
+    <label class="campo">
+      <span class="fila">Cámara</span>
+      <select id="selCamara"><option value="">Por defecto</option></select>
+    </label>
+    <label class="campo">
+      <span class="fila">Micrófono</span>
+      <select id="selMicro"><option value="">Por defecto</option></select>
+    </label>
+    <video id="previa" class="camara-previa" muted playsinline></video>
+    <div class="fila-botones">
+      <button class="btn" id="probarCamara">Probar cámara</button>
+    </div>
+    <div class="nota-peq solo-teclado">Las tomas se guardan en la carpeta de Descargas del navegador. La cámara se ve en espejo (como en un espejo), pero se graba al derecho.</div>
+    <div class="nota-peq solo-tactil">Al guardar una toma se abre el menú de compartir: elige <b>Guardar vídeo</b> para que vaya a Fotos. En iPhone, grabar y «Sigue mi voz» a la vez puede fallar porque los dos usan el micrófono: si pasa, usa el modo automático para grabar.</div>
+
+    <h2>Desplazamiento</h2>
+    <label class="campo">
+      <span class="fila">Modo</span>
+      <select id="modo">
+        <option value="auto">Automático (velocidad fija)</option>
+        <option value="voz">Sigue mi voz (Chrome / Edge)</option>
+      </select>
+    </label>
+    <label class="campo">
+      <span class="fila">Velocidad <span class="valor" id="v-vel"></span></span>
+      <input type="range" id="vel" min="20" max="400" step="5">
+    </label>
+    <label class="campo">
+      <span class="fila">Cuenta atrás <span class="valor" id="v-cuenta"></span></span>
+      <input type="range" id="cuentaAtras" min="0" max="10" step="1">
+    </label>
+
+    <h2>Texto</h2>
+    <label class="campo">
+      <span class="fila">Tamaño <span class="valor" id="v-size"></span></span>
+      <input type="range" id="size" min="24" max="160" step="2">
+    </label>
+    <label class="campo">
+      <span class="fila">Interlineado <span class="valor" id="v-linea"></span></span>
+      <input type="range" id="linea" min="1.1" max="2.2" step="0.05">
+    </label>
+    <label class="campo">
+      <span class="fila">Márgenes <span class="valor" id="v-margen"></span></span>
+      <input type="range" id="margen" min="0" max="35" step="1">
+    </label>
+    <label class="campo">
+      <span class="fila">Altura de la línea de lectura <span class="valor" id="v-marca"></span></span>
+      <input type="range" id="marca" min="15" max="70" step="1">
+    </label>
+    <label class="campo">
+      <span class="fila">Color del texto</span>
+      <input type="color" id="color">
+    </label>
+    <label class="check"><input type="checkbox" id="centrado"> Texto centrado</label>
+    <label class="check"><input type="checkbox" id="verBanda"> Línea de lectura</label>
+    <label class="check"><input type="checkbox" id="atenuar"> Atenuar lo ya leído (modo voz)</label>
+
+    <h2>Espejo (para cristal de teleprompter)</h2>
+    <label class="check"><input type="checkbox" id="espejoH"> Voltear horizontal</label>
+    <label class="check"><input type="checkbox" id="espejoV"> Voltear vertical</label>
+
+    <h2 class="solo-tactil">Cómo se maneja</h2>
+    <div class="ayuda solo-tactil">
+      <b>Toca la pantalla</b> para pausar y ver los botones<br>
+      <b>Arrastra con el dedo</b> para mover el texto a mano<br>
+      <b>▶</b> sigue · <b>✕</b> termina<br><br>
+      Consejo: en Safari pulsa <b>Compartir → Añadir a pantalla de inicio</b>. Se abre a pantalla completa como una app.
+    </div>
+    <h2 class="solo-teclado">Atajos</h2>
+    <div class="ayuda solo-teclado">
+      <b>Espacio</b> pausa / sigue<br>
+      <b>↑ ↓</b> más / menos velocidad<br>
+      <b>+ −</b> letra más grande / pequeña<br>
+      <b>Rueda del ratón</b> mover a mano<br>
+      <b>Inicio</b> volver al principio<br>
+      <b>F</b> pantalla completa · <b>M</b> espejo<br>
+      <b>Esc</b> volver a editar
+    </div>
+  </aside>
+</section>
+
+<!-- ================= TELEPROMPTER ================= -->
+<section id="prompter" class="oculto">
+  <div id="volteo">
+    <div id="rodillo"><div class="relleno" id="relleno-arriba"></div><div class="texto" id="texto"></div><div class="relleno"></div></div>
+    <div class="sombra arriba"></div>
+    <div class="sombra abajo"></div>
+    <div id="banda"></div>
+  </div>
+  <div id="cuenta"></div>
+  <div id="aviso"></div>
+  <div id="pausado">❚❚ Pausa</div>
+  <video id="miniatura" muted playsinline></video>
+  <div id="rec">REC <span id="rec-tiempo">0:00</span></div>
+  <div id="barra">
+    <div class="mandos">
+      <button id="m-salir" title="Terminar (Esc)">✕</button>
+      <button id="m-inicio" title="Volver al principio (Inicio)">⏮</button>
+      <button id="m-play" class="play" title="Pausa / seguir (Espacio)">❚❚</button>
+      <div class="grupo"><button id="m-vel-menos" title="Más lento (↓)">−</button><span id="m-vel">90</span><button id="m-vel-mas" title="Más rápido (↑)">+</button></div>
+      <div class="grupo"><button id="m-letra-menos" title="Letra más pequeña (−)">A−</button><button id="m-letra-mas" title="Letra más grande (+)">A+</button></div>
+      <button id="m-rec" class="rojo" title="Grabar / parar (R)">⏺</button>
+    </div>
+    <div class="info-fila">
+      <span id="b-modo"></span>
+      <span id="b-vel"></span>
+      <span id="b-tiempo"></span>
+      <span class="sep"></span>
+      <span id="b-atajos" class="atajos solo-teclado">Espacio: pausa · ↑↓ velocidad · Esc: salir</span>
+    </div>
+    <div id="progreso"></div>
+  </div>
+</section>
+
+<!-- ================= REVISIÓN DE LA TOMA ================= -->
+<div id="revision">
+  <div class="caja">
+    <h3 id="rev-titulo">Toma</h3>
+    <video id="rev-video" controls playsinline></video>
+    <div class="fila-botones">
+      <button class="btn principal" id="rev-guardar">Guardar (Enter)</button>
+      <button class="btn" id="rev-repetir">Repetir toma (R)</button>
+      <button class="btn peligro" id="rev-descartar">Descartar (Supr)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const CLAVE = "teleprompter-v1";
+
+  // ---------- Ajustes ----------
+  const porDefecto = {
+    texto: "", modo: "auto", vel: 90, cuentaAtras: 3, size: 64, linea: 1.45, margen: 12, marca: 35,
+    color: "#ffffff", centrado: false, verBanda: true, atenuar: true, espejoH: false, espejoV: false
+  };
+  const pantallaEstrecha = window.innerWidth < 820;
+  const esTactil = window.matchMedia("(hover: none)").matches;
+  if (pantallaEstrecha) Object.assign(porDefecto, { size: 40, margen: 5, marca: 30, vel: 60, formato: "vertical" });
+  let A = { ...porDefecto };
+  try { A = { ...porDefecto, ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; } catch {}
+  const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(A)); } catch {} };
+
+  const rangos = {
+    vel: v => v + " px/s", cuentaAtras: v => v == 0 ? "no" : v + " s", size: v => v + " px",
+    linea: v => Number(v).toFixed(2), margen: v => v + " %", marca: v => v + " %"
+  };
+  for (const [id, fmt] of Object.entries(rangos)) {
+    const el = $(id);
+    el.value = A[id];
+    $("v-" + (id === "cuentaAtras" ? "cuenta" : id)).textContent = fmt(A[id]);
+    el.addEventListener("input", () => {
+      A[id] = Number(el.value);
+      $("v-" + (id === "cuentaAtras" ? "cuenta" : id)).textContent = fmt(A[id]);
+      aplicarEstilo(); guardar();
+    });
+  }
+  for (const id of ["centrado", "verBanda", "atenuar", "espejoH", "espejoV"]) {
+    $(id).checked = A[id];
+    $(id).addEventListener("change", () => { A[id] = $(id).checked; aplicarEstilo(); guardar(); });
+  }
+  $("color").value = A.color;
+  $("color").addEventListener("input", () => { A.color = $("color").value; aplicarEstilo(); guardar(); });
+  $("modo").value = A.modo;
+  $("modo").addEventListener("change", () => { A.modo = $("modo").value; guardar(); });
+
+  // ---------- Guion ----------
+  const guion = $("guion");
+  guion.value = A.texto;
+  const contar = () => {
+    const n = (guion.value.replace(/\[[^\]]*\]|\/\//g, " ").match(/\S+/g) || []).length;
+    const min = n / 150; // ~150 palabras por minuto hablando
+    const seg = Math.round(min * 60);
+    $("cuenta-palabras").textContent = `${n} palabras · ~${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")} hablando`;
+  };
+  guion.addEventListener("input", () => { A.texto = guion.value; guardar(); contar(); });
+  contar();
+  $("limpiar").onclick = () => { if (confirm("¿Vaciar el guion?")) { guion.value = ""; A.texto = ""; guardar(); contar(); guion.focus(); } };
+  $("archivo").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    guion.value = await f.text(); A.texto = guion.value; guardar(); contar(); e.target.value = "";
+  };
+
+  // ---------- Estilo ----------
+  const raiz = document.documentElement.style;
+  function aplicarEstilo() {
+    raiz.setProperty("--size", A.size + "px");
+    raiz.setProperty("--linea", A.linea);
+    raiz.setProperty("--margen", A.margen + "%");
+    raiz.setProperty("--marca", A.marca + "%");
+    raiz.setProperty("--color-texto", A.color);
+    $("rodillo").classList.toggle("centrado", A.centrado);
+    $("prompter").classList.toggle("sin-banda", !A.verBanda);
+    $("volteo").classList.toggle("espejo-h", A.espejoH);
+    $("volteo").classList.toggle("espejo-v", A.espejoV);
+    $("relleno-arriba").style.height = (window.innerHeight * A.marca / 100) + "px";
+  }
+  aplicarEstilo();
+
+  // ---------- Construir el texto con cada palabra marcada ----------
+  const normalizar = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ]/g, "");
+  let palabras = []; // { el, norm }
+
+  function construir() {
+    const cont = $("texto");
+    cont.innerHTML = "";
+    palabras = [];
+    // Separamos notas [..], pausas // y texto normal
+    const partes = A.texto.split(/(\[[^\]]*\]|\/\/)/);
+    for (const p of partes) {
+      if (!p) continue;
+      if (p.startsWith("[") && p.endsWith("]")) {
+        const s = document.createElement("span"); s.className = "nota"; s.textContent = p; cont.appendChild(s);
+      } else if (p === "//") {
+        const s = document.createElement("span"); s.className = "pausa"; s.textContent = " ‖ "; cont.appendChild(s);
+      } else {
+        for (const trozo of p.split(/(\s+)/)) {
+          if (!trozo) continue;
+          if (/^\s+$/.test(trozo)) { cont.appendChild(document.createTextNode(trozo)); continue; }
+          const s = document.createElement("span"); s.className = "w"; s.textContent = trozo;
+          cont.appendChild(s);
+          const norm = normalizar(trozo);
+          if (norm) palabras.push({ el: s, norm });
+        }
+      }
+    }
+  }
+
+  // ---------- Movimiento ----------
+  let pos = 0;            // desplazamiento actual en px
+  let objetivo = null;    // en modo voz, a dónde queremos llegar
+  let corriendo = false;
+  let ultimo = 0;
+  let maxPos = 0;
+  const rodillo = $("rodillo");
+
+  function calcularMax() {
+    maxPos = Math.max(0, $("texto").offsetHeight + $("relleno-arriba").offsetHeight - window.innerHeight * A.marca / 100);
+  }
+  function pintar() {
+    pos = Math.max(0, Math.min(pos, maxPos));
+    rodillo.style.transform = `translateY(${-pos}px)`;
+    const frac = maxPos ? pos / maxPos : 0;
+    $("progreso").style.width = (frac * 100) + "%";
+    if (A.modo === "auto") {
+      const quedan = Math.max(0, (maxPos - pos) / A.vel);
+      $("b-tiempo").textContent = `Quedan ${Math.floor(quedan / 60)}:${String(Math.round(quedan % 60)).padStart(2, "0")}`;
+    } else $("b-tiempo").textContent = `${Math.round(frac * 100)} %`;
+  }
+  function bucle(t) {
+    const dt = ultimo ? Math.min(0.1, (t - ultimo) / 1000) : 0;
+    ultimo = t;
+    if (corriendo) {
+      if (A.modo === "auto") pos += A.vel * dt;
+      else if (objetivo !== null) pos += (objetivo - pos) * Math.min(1, dt * 4); // acercamiento suave
+      pintar();
+      if (A.modo === "auto" && pos >= maxPos) { corriendo = false; mostrarPausa(); }
+    }
+    requestAnimationFrame(bucle);
+  }
+  requestAnimationFrame(bucle);
+
+  function barra() {
+    $("b-modo").textContent = A.modo === "auto" ? "Automático" : "";
+    if (A.modo === "voz") {
+      $("b-modo").innerHTML = `<span class="estado-voz ${escuchando ? "" : "off"}">● ${escuchando ? "Escuchando" : "Micro apagado"}</span>`;
+      $("b-vel").textContent = "";
+    } else $("b-vel").textContent = `Velocidad ${A.vel}`;
+  }
+  function mostrarPausa() {
+    $("pausado").style.display = corriendo ? "none" : "block";
+    $("m-play").textContent = corriendo ? "❚❚" : "▶";
+    $("m-vel").textContent = A.vel;
+    // En pausa los botones se quedan a la vista; corriendo se esconden solos
+    if (!corriendo) { clearTimeout(tRaton); $("barra").classList.remove("escondida"); }
+    else ocultarBarraLuego();
+  }
+  let tRaton;
+  function ocultarBarraLuego(ms = 2000) {
+    clearTimeout(tRaton);
+    tRaton = setTimeout(() => {
+      if (!corriendo) return;
+      $("barra").classList.add("escondida"); $("prompter").classList.remove("raton");
+    }, ms);
+  }
+  let tAviso;
+  function aviso(txt, ms = 1200) {
+    const a = $("aviso"); a.textContent = txt; a.style.display = "block";
+    clearTimeout(tAviso); tAviso = setTimeout(() => a.style.display = "none", ms);
+  }
+
+  // ---------- Seguir la voz (reconocimiento de voz del navegador) ----------
+  const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, escuchando = false, quiereEscuchar = false, indice = 0;
+
+  function irAPalabra(i) {
+    const w = palabras[Math.min(i, palabras.length - 1)];
+    if (!w) return;
+    // la palabra queda sobre la línea de lectura
+    // offsetTop se mide desde arriba del rodillo (ya incluye el relleno)
+    objetivo = w.el.offsetTop + w.el.offsetHeight / 2 - window.innerHeight * A.marca / 100;
+    objetivo = Math.max(0, Math.min(objetivo, maxPos));
+    if (A.atenuar) palabras.forEach((p, k) => p.el.classList.toggle("leida", k < i));
+  }
+
+  // Busca dónde está lo último que he dicho dentro del guion
+  function avanzarCon(texto) {
+    const dichas = texto.split(/\s+/).map(normalizar).filter(Boolean).slice(-6);
+    if (!dichas.length) return;
+    let mejor = -1, mejorPuntos = 0;
+    const desde = Math.max(0, indice - 5), hasta = Math.min(palabras.length, indice + 30);
+    for (let i = desde; i < hasta; i++) {
+      // ¿las últimas palabras dichas coinciden terminando en i?
+      let puntos = 0;
+      for (let k = 0; k < dichas.length; k++) {
+        const j = i - (dichas.length - 1 - k);
+        if (j < 0) continue;
+        if (palabras[j].norm === dichas[k]) puntos += 1 + k * 0.2; // las más recientes pesan más
+      }
+      // penaliza saltos grandes
+      puntos -= Math.abs(i - indice) * 0.02;
+      if (puntos > mejorPuntos) { mejorPuntos = puntos; mejor = i; }
+    }
+    if (mejor >= 0 && mejorPuntos >= 1.2 && mejor + 1 >= indice) {
+      indice = mejor + 1;
+      irAPalabra(indice);
+    }
+  }
+
+  function arrancarVoz() {
+    if (!Reconocedor) { aviso("Este navegador no reconoce voz. Usa Chrome o Edge.", 3500); return; }
+    quiereEscuchar = true;
+    if (rec) { try { rec.start(); } catch {} return; }
+    rec = new Reconocedor();
+    rec.lang = "es-ES";
+    rec.continuous = true;
+    rec.interimResults = true;
+    let acumulado = "";
+    rec.onstart = () => { escuchando = true; barra(); };
+    rec.onresult = e => {
+      let provisional = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) acumulado += " " + e.results[i][0].transcript;
+        else provisional += " " + e.results[i][0].transcript;
+      }
+      acumulado = acumulado.split(/\s+/).slice(-20).join(" ");
+      if (corriendo) avanzarCon(acumulado + " " + provisional);
+    };
+    rec.onerror = e => {
+      if (e.error === "not-allowed") { quiereEscuchar = false; aviso("No hay permiso para el micrófono.", 3500); }
+      else if (e.error === "network") aviso("El reconocimiento de voz necesita internet.", 3500);
+    };
+    rec.onend = () => { escuchando = false; barra(); if (quiereEscuchar) setTimeout(() => { try { rec.start(); } catch {} }, 200); };
+    try { rec.start(); } catch {}
+  }
+  function pararVoz() { quiereEscuchar = false; if (rec) try { rec.stop(); } catch {} }
+
+  // ---------- Grabación con cámara y micrófono ----------
+  // Ajustes de grabación (se guardan con el resto)
+  if (A.grabar === undefined) A.grabar = false;
+  if (!A.formato) A.formato = "horizontal";
+  $("grabar").checked = A.grabar;
+  $("grabar").onchange = () => { A.grabar = $("grabar").checked; guardar(); };
+  $("formato").value = A.formato;
+  $("formato").onchange = () => { A.formato = $("formato").value; guardar(); marcarVertical(); };
+  $("selCamara").onchange = () => { A.camara = $("selCamara").value; guardar(); if (flujo) abrirCamara().then(verPrevia); };
+  $("selMicro").onchange = () => { A.micro = $("selMicro").value; guardar(); if (flujo) abrirCamara().then(verPrevia); };
+
+  let flujo = null;        // cámara + micro
+  let grabadora = null;    // MediaRecorder
+  let trozos = [];
+  let tipoArchivo = { mime: "", ext: "webm" };
+  let lienzo = null, ctxLienzo = null, bucleLienzo = 0;
+  let inicioGrab = 0, tRec = 0;
+  let tomaActual = null;   // { blob, url, nombre }
+  let numToma = 0;
+
+  function marcarVertical() {
+    const v = A.formato === "vertical";
+    $("previa").classList.toggle("vertical", v);
+    $("miniatura").classList.toggle("vertical", v);
+  }
+  marcarVertical();
+
+  async function rellenarDispositivos() {
+    const lista = await navigator.mediaDevices.enumerateDevices();
+    const llenar = (sel, tipo, guardado) => {
+      const disp = lista.filter(d => d.kind === tipo);
+      sel.innerHTML = "";
+      disp.forEach((d, i) => {
+        const o = document.createElement("option");
+        o.value = d.deviceId; o.textContent = d.label || `${tipo === "videoinput" ? "Cámara" : "Micrófono"} ${i + 1}`;
+        sel.appendChild(o);
+      });
+      if (!disp.length) sel.innerHTML = `<option value="">No se encuentra ninguno</option>`;
+      if (guardado && disp.some(d => d.deviceId === guardado)) sel.value = guardado;
+    };
+    llenar($("selCamara"), "videoinput", A.camara);
+    llenar($("selMicro"), "audioinput", A.micro);
+  }
+
+  async function abrirCamara() {
+    cerrarCamara();
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no deja usar la cámara.");
+    flujo = await navigator.mediaDevices.getUserMedia({
+      video: {
+        deviceId: A.camara ? { exact: A.camara } : undefined,
+        facingMode: A.camara ? undefined : "user", // en el móvil, la cámara de delante
+        width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 }
+      },
+      audio: {
+        deviceId: A.micro ? { exact: A.micro } : undefined,
+        echoCancellation: false, autoGainControl: false, noiseSuppression: true, channelCount: 1
+      }
+    });
+    await rellenarDispositivos();
+    return flujo;
+  }
+  function cerrarCamara() {
+    if (flujo) flujo.getTracks().forEach(t => t.stop());
+    flujo = null;
+    $("previa").srcObject = null; $("previa").style.display = "none";
+    $("miniatura").srcObject = null;
+    $("probarCamara").textContent = "Probar cámara";
+  }
+  function verPrevia() {
+    $("previa").srcObject = flujo; $("previa").style.display = "block"; $("previa").play().catch(() => {});
+    $("probarCamara").textContent = "Apagar cámara";
+  }
+  $("probarCamara").onclick = async () => {
+    if (flujo) { cerrarCamara(); return; }
+    try { await abrirCamara(); verPrevia(); }
+    catch (e) { alert(explicarError(e)); }
+  };
+  function explicarError(e) {
+    if (e.name === "NotAllowedError") return "No hay permiso para la cámara o el micrófono. Pulsa el candado de la barra de direcciones y permítelos.";
+    if (e.name === "NotFoundError") return "No encuentro la cámara o el micrófono. ¿Están conectados?";
+    if (e.name === "NotReadableError") return "La cámara la está usando otro programa (OBS, Zoom, Teams…). Ciérralo y vuelve a probar.";
+    return "No se pudo abrir la cámara: " + (e.message || e.name);
+  }
+
+  function elegirFormatoArchivo() {
+    const opciones = [
+      ["video/mp4;codecs=avc1.640028,mp4a.40.2", "mp4"], ["video/mp4;codecs=avc1,mp4a.40.2", "mp4"], ["video/mp4", "mp4"],
+      ["video/webm;codecs=vp9,opus", "webm"], ["video/webm;codecs=vp8,opus", "webm"], ["video/webm", "webm"]
+    ];
+    for (const [mime, ext] of opciones) if (window.MediaRecorder && MediaRecorder.isTypeSupported(mime)) return { mime, ext };
+    return { mime: "", ext: "webm" };
+  }
+
+  // En vertical se recorta el centro de la imagen de la cámara con un lienzo
+  function flujoParaGrabar() {
+    if (A.formato !== "vertical") return flujo;
+    const v = $("miniatura");
+    const pista = flujo.getVideoTracks()[0].getSettings();
+    // el vídeo ya girado (en el móvil en vertical viene de pie)
+    const ancho = v.videoWidth || pista.width || 1920, alto = v.videoHeight || pista.height || 1080;
+    // Si la cámara ya da 9:16 (móvil de pie), se graba tal cual, sin recortar
+    if (Math.abs(ancho / alto - 9 / 16) < 0.02) return flujo;
+    let rw, rh;
+    if (ancho / alto > 9 / 16) { rh = alto; rw = Math.round(alto * 9 / 16 / 2) * 2; }   // sobra por los lados
+    else { rw = ancho; rh = Math.round(ancho * 16 / 9 / 2) * 2; }                    // sobra por arriba y abajo
+    lienzo = document.createElement("canvas");
+    lienzo.width = rw; lienzo.height = rh;
+    ctxLienzo = lienzo.getContext("2d");
+    const x0 = (ancho - rw) / 2, y0 = (alto - rh) / 2;
+    const dibujar = () => {
+      if (v.readyState >= 2) ctxLienzo.drawImage(v, x0, y0, rw, rh, 0, 0, rw, rh);
+    };
+    bucleLienzo = setInterval(dibujar, 1000 / 30); // setInterval sigue aunque la ventana no tenga el foco
+    const salida = lienzo.captureStream(30);
+    flujo.getAudioTracks().forEach(t => salida.addTrack(t));
+    return salida;
+  }
+
+  function empezarGrabacion() {
+    if (!flujo || grabadora) return;
+    tipoArchivo = elegirFormatoArchivo();
+    const fuente = flujoParaGrabar();
+    try {
+      grabadora = new MediaRecorder(fuente, {
+        mimeType: tipoArchivo.mime || undefined,
+        videoBitsPerSecond: A.formato === "vertical" ? 6_000_000 : 10_000_000,
+        audioBitsPerSecond: 192_000
+      });
+    } catch (e) { aviso("No se pudo empezar a grabar: " + e.message, 4000); grabadora = null; return; }
+    trozos = [];
+    grabadora.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
+    grabadora.start(1000); // guarda un trozo cada segundo (si algo falla, no se pierde todo)
+    inicioGrab = performance.now();
+    $("rec").style.display = "flex";
+    $("rec-tiempo").textContent = "0:00";
+    clearInterval(tRec);
+    tRec = setInterval(() => {
+      const s = Math.floor((performance.now() - inicioGrab) / 1000);
+      $("rec-tiempo").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }, 250);
+    actualizarAtajos();
+  }
+
+  function pararGrabacion() {
+    return new Promise(resolver => {
+      clearInterval(tRec); clearInterval(bucleLienzo); $("rec").style.display = "none";
+      if (!grabadora) return resolver(null);
+      const g = grabadora; grabadora = null;
+      g.onstop = () => {
+        const blob = new Blob(trozos, { type: (tipoArchivo.mime || "video/webm").split(";")[0] });
+        trozos = [];
+        actualizarAtajos();
+        resolver(blob.size ? blob : null);
+      };
+      try { g.stop(); } catch { resolver(null); }
+    });
+  }
+
+  function nombreToma() {
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    return `toma-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${tipoArchivo.ext}`;
+  }
+
+  function abrirRevision(blob) {
+    numToma++;
+    tomaActual = { blob, url: URL.createObjectURL(blob), nombre: nombreToma() };
+    const mb = (blob.size / 1048576).toFixed(1);
+    $("rev-titulo").textContent = `Toma ${numToma} · ${mb} MB · ${A.formato === "vertical" ? "vertical" : "horizontal"}`;
+    $("rev-video").src = tomaActual.url;
+    $("revision").style.display = "flex";
+    $("rev-video").play().catch(() => {});
+  }
+  function cerrarRevision() {
+    $("rev-video").pause(); $("rev-video").removeAttribute("src"); $("rev-video").load();
+    $("revision").style.display = "none";
+    if (tomaActual) { const u = tomaActual.url; setTimeout(() => URL.revokeObjectURL(u), 5000); }
+    tomaActual = null;
+  }
+  const revisionAbierta = () => $("revision").style.display === "flex";
+  async function guardarToma() {
+    if (!tomaActual) return;
+    // En el móvil: menú de compartir → «Guardar vídeo» (va a Fotos)
+    if (esTactil && navigator.canShare) {
+      const archivo = new File([tomaActual.blob], tomaActual.nombre, { type: tomaActual.blob.type || "video/mp4" });
+      if (navigator.canShare({ files: [archivo] })) {
+        try {
+          await navigator.share({ files: [archivo] });
+          aviso("Toma guardada", 2000);
+          cerrarRevision(); cerrarCamara();
+        } catch (e) {
+          if (e.name !== "AbortError") aviso("No se pudo compartir: " + e.message, 3500);
+          // si cancelas el menú, la toma sigue aquí para intentarlo otra vez
+        }
+        return;
+      }
+    }
+    const a = document.createElement("a");
+    a.href = tomaActual.url; a.download = tomaActual.nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    aviso("Guardada: " + tomaActual.nombre, 2500);
+    cerrarRevision(); cerrarCamara();
+  }
+  $("rev-guardar").onclick = guardarToma;
+  $("rev-descartar").onclick = () => { if (confirm("¿Descartar esta toma? No se podrá recuperar.")) { cerrarRevision(); cerrarCamara(); } };
+  $("rev-repetir").onclick = () => { cerrarRevision(); empezar(); };
+
+  function actualizarAtajos() {
+    const b = $("m-rec");
+    b.style.display = flujo ? "" : "none";
+    b.classList.toggle("grabando", !!grabadora);
+    b.textContent = grabadora ? "⏹" : "⏺";
+    $("b-atajos").textContent = grabadora
+      ? "Espacio: pausa · R: parar grabación · C: ocultar cámara · Esc: terminar"
+      : (flujo ? "Espacio: pausa · R: grabar · C: ver cámara · Esc: salir" : "Espacio: pausa · ↑↓ velocidad · Esc: salir");
+  }
+
+  // ---------- Empezar / salir ----------
+  let tCuenta;
+  async function empezar() {
+    if (!A.texto.trim()) { guion.focus(); return; }
+    // Esto tiene que ir justo al tocar el botón (el iPhone lo exige), antes de esperar a la cámara
+    if (A.modo === "voz") arrancarVoz();
+    if (esTactil && !document.fullscreenElement && document.documentElement.requestFullscreen)
+      document.documentElement.requestFullscreen().catch(() => {});
+    if (A.grabar && !flujo) {
+      try { await abrirCamara(); }
+      catch (e) { alert(explicarError(e) + "\n\nSigo sin grabar."); }
+    }
+    if (A.grabar && !(window.MediaRecorder)) alert("Este navegador no puede grabar vídeo. Usa Chrome o Edge.");
+    mantenerPantalla(true);
+    $("previa").style.display = "none";
+    $("editor").classList.add("oculto");
+    $("prompter").classList.remove("oculto");
+    aplicarEstilo(); construir();
+    const mini = $("miniatura");
+    mini.style.opacity = "1";
+    if (flujo && A.grabar) { mini.srcObject = flujo; mini.style.display = "block"; mini.play().catch(() => {}); }
+    else mini.style.display = "none";
+    actualizarAtajos();
+    requestAnimationFrame(() => {
+      calcularMax(); pos = 0; indice = 0; objetivo = A.modo === "voz" ? 0 : null; pintar(); barra();
+      corriendo = false; mostrarPausa(); $("pausado").style.display = "none";
+      if (A.modo === "voz" && !escuchando) arrancarVoz();
+      cuentaAtras(A.cuentaAtras);
+    });
+  }
+  function terminarCuenta() {
+    clearTimeout(tCuenta); $("cuenta").style.display = "none";
+    corriendo = true; mostrarPausa();
+    if (A.grabar && flujo) empezarGrabacion();
+  }
+  function cuentaAtras(n) {
+    const c = $("cuenta");
+    clearTimeout(tCuenta);
+    if (n <= 0) { terminarCuenta(); return; }
+    c.style.display = "flex"; c.textContent = n;
+    tCuenta = setTimeout(() => cuentaAtras(n - 1), 1000);
+  }
+  async function salir() {
+    clearTimeout(tCuenta); $("cuenta").style.display = "none";
+    corriendo = false; pararVoz(); mantenerPantalla(false);
+    const blob = await pararGrabacion();
+    $("miniatura").style.display = "none";
+    if (blob) abrirRevision(blob);
+    else if (!revisionAbierta()) cerrarCamara();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    $("prompter").classList.add("oculto");
+    $("editor").classList.remove("oculto");
+    if (!esTactil) guion.focus();
+  }
+  $("empezar").onclick = empezar;
+
+  // ---------- Pantalla siempre encendida mientras se lee ----------
+  let bloqueo = null;
+  async function mantenerPantalla(si) {
+    try {
+      if (si && "wakeLock" in navigator) bloqueo = await navigator.wakeLock.request("screen");
+      else if (!si && bloqueo) { await bloqueo.release(); bloqueo = null; }
+    } catch {}
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !$("prompter").classList.contains("oculto")) mantenerPantalla(true);
+  });
+
+  // ---------- Acciones (las usan el teclado y los botones) ----------
+  function alternarPausa() {
+    if ($("cuenta").style.display === "flex") { terminarCuenta(); return; }
+    corriendo = !corriendo; mostrarPausa();
+  }
+  function cambiarVel(d) {
+    A.vel = Math.max(10, Math.min(400, A.vel + d));
+    $("vel").value = A.vel; $("v-vel").textContent = A.vel + " px/s"; $("m-vel").textContent = A.vel;
+    barra(); aviso("Velocidad " + A.vel); guardar();
+  }
+  function alPrincipio() {
+    pos = 0; indice = 0; objetivo = A.modo === "voz" ? 0 : null;
+    palabras.forEach(p => p.el.classList.remove("leida")); pintar();
+  }
+  function alternarGrabacion() {
+    if (grabadora) salir();
+    else if (flujo) empezarGrabacion();
+  }
+  function cambiarTamano() {
+    const frac = maxPos ? pos / maxPos : 0;
+    $("size").value = A.size; $("v-size").textContent = A.size + " px";
+    aplicarEstilo(); guardar();
+    requestAnimationFrame(() => { calcularMax(); pos = frac * maxPos; if (A.modo === "voz") irAPalabra(indice); pintar(); });
+    aviso("Letra " + A.size);
+  }
+  // mover el texto a mano (rueda del ratón o dedo)
+  function moverManual(delta) {
+    pos += delta * (A.espejoV ? -1 : 1);
+    if (A.modo === "voz") {
+      objetivo = null; pintar();
+      // recoloca el punto de seguimiento en la palabra que esté ahora en la línea
+      const linea = pos + window.innerHeight * A.marca / 100;
+      const i = palabras.findIndex(p => p.el.offsetTop + p.el.offsetHeight > linea);
+      indice = i < 0 ? palabras.length : i;
+      if (A.atenuar) palabras.forEach((p, k) => p.el.classList.toggle("leida", k < indice));
+    } else pintar();
+  }
+
+  // Botones de la barra
+  const boton = (id, fn) => $(id).addEventListener("click", e => { e.stopPropagation(); fn(); if (corriendo) ocultarBarraLuego(2500); });
+  boton("m-salir", salir);
+  boton("m-inicio", alPrincipio);
+  boton("m-play", alternarPausa);
+  boton("m-vel-menos", () => cambiarVel(-10));
+  boton("m-vel-mas", () => cambiarVel(10));
+  boton("m-letra-menos", () => { A.size = Math.max(20, A.size - 4); cambiarTamano(); });
+  boton("m-letra-mas", () => { A.size = Math.min(200, A.size + 4); cambiarTamano(); });
+  boton("m-rec", alternarGrabacion);
+
+  // ---------- Teclado ----------
+  document.addEventListener("keydown", e => {
+    if (revisionAbierta()) {
+      if (e.key === "Enter") { e.preventDefault(); guardarToma(); }
+      else if (e.key === "r" || e.key === "R") { e.preventDefault(); $("rev-repetir").click(); }
+      else if (e.key === "Delete") { e.preventDefault(); $("rev-descartar").click(); }
+      return;
+    }
+    const enPrompter = !$("prompter").classList.contains("oculto");
+    if (!enPrompter) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); empezar(); }
+      return;
+    }
+    switch (e.key) {
+      case " ": e.preventDefault(); alternarPausa(); break;
+      case "r": case "R": alternarGrabacion(); break;
+      case "c": case "C":
+        if (flujo) { const m = $("miniatura"); m.style.opacity = m.style.opacity === "0" ? "1" : "0"; }
+        break;
+      case "ArrowUp": e.preventDefault(); cambiarVel(10); break;
+      case "ArrowDown": e.preventDefault(); cambiarVel(-10); break;
+      case "+": case "=": A.size = Math.min(200, A.size + 4); cambiarTamano(); break;
+      case "-": case "_": A.size = Math.max(20, A.size - 4); cambiarTamano(); break;
+      case "Home": alPrincipio(); break;
+      case "End": pos = maxPos; pintar(); break;
+      case "f": case "F":
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+        break;
+      case "m": case "M": A.espejoH = !A.espejoH; $("espejoH").checked = A.espejoH; aplicarEstilo(); guardar(); break;
+      case "Escape": salir(); break;
+    }
+  });
+
+  // ---------- Ratón ----------
+  $("prompter").addEventListener("wheel", e => { e.preventDefault(); moverManual(e.deltaY); }, { passive: false });
+  $("prompter").addEventListener("mousemove", () => {
+    if (esTactil) return;
+    $("barra").classList.remove("escondida"); $("prompter").classList.add("raton");
+    ocultarBarraLuego();
+  });
+
+  // ---------- Dedo: tocar = pausa, arrastrar = mover ----------
+  let toque = null;
+  $("volteo").addEventListener("touchstart", e => {
+    const t = e.touches[0]; toque = { y: t.clientY, y0: t.clientY, movido: false };
+  }, { passive: true });
+  $("volteo").addEventListener("touchmove", e => {
+    if (!toque) return;
+    e.preventDefault();
+    const y = e.touches[0].clientY;
+    if (Math.abs(y - toque.y0) > 8) toque.movido = true;
+    moverManual(toque.y - y);
+    toque.y = y;
+  }, { passive: false });
+  $("volteo").addEventListener("touchend", e => {
+    if (toque && !toque.movido) { e.preventDefault(); alternarPausa(); }
+    toque = null;
+  });
+  // con ratón, un clic en el texto también pausa
+  $("volteo").addEventListener("click", () => { if (!esTactil) alternarPausa(); });
+
+  window.addEventListener("resize", () => {
+    if ($("prompter").classList.contains("oculto")) return;
+    const frac = maxPos ? pos / maxPos : 0;
+    aplicarEstilo();
+    requestAnimationFrame(() => { calcularMax(); pos = frac * maxPos; pintar(); });
+  });
+})();
+</script>
+</body>
+</html>

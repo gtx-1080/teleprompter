@@ -627,17 +627,22 @@
   async function abrirCamara() {
     cerrarCamara();
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no deja usar la cámara.");
-    flujo = await navigator.mediaDevices.getUserMedia({
-      video: {
-        deviceId: A.camara ? { exact: A.camara } : undefined,
-        facingMode: A.camara ? undefined : "user", // en el móvil, la cámara de delante
-        width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 }
-      },
-      audio: {
-        deviceId: A.micro ? { exact: A.micro } : undefined,
-        echoCancellation: false, autoGainControl: false, noiseSuppression: true, channelCount: 1
-      }
+    const video = fps => ({
+      deviceId: A.camara ? { exact: A.camara } : undefined,
+      facingMode: A.camara ? undefined : "user", // en el móvil, la cámara de delante
+      width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: fps
     });
+    const audio = {
+      deviceId: A.micro ? { exact: A.micro } : undefined,
+      echoCancellation: false, autoGainControl: false, noiseSuppression: true, channelCount: 1
+    };
+    // Muchas cámaras de portátil solo dan 15-20 FPS en 1080p: antes que eso, mejor 720p a 30 FPS
+    // (con pocas imágenes por segundo el sonido acaba desfasado en muchos editores)
+    try { flujo = await navigator.mediaDevices.getUserMedia({ video: video({ min: 25, ideal: 30 }), audio }); }
+    catch (e) {
+      if (e.name !== "OverconstrainedError" && e.name !== "ConstraintNotSatisfiedError") throw e;
+      flujo = await navigator.mediaDevices.getUserMedia({ video: video({ ideal: 30 }), audio });
+    }
     await rellenarDispositivos();
     return flujo;
   }
@@ -651,6 +656,8 @@
   function verPrevia() {
     $("previa").srcObject = flujo; $("previa").style.display = "block"; $("previa").play().catch(() => {});
     $("probarCamara").textContent = "Apagar cámara";
+    const c = flujo.getVideoTracks()[0]?.getSettings() || {};
+    if (c.width) aviso(`Cámara: ${c.width}×${c.height} a ${Math.round(c.frameRate || 0)} FPS`, 3500);
   }
   $("probarCamara").onclick = async () => {
     if (flujo) { cerrarCamara(); return; }
@@ -673,17 +680,20 @@
     return { mime: "", ext: "webm" };
   }
 
-  // En vertical se recorta el centro de la imagen de la cámara con un lienzo
+  // Se graba a través de un lienzo: en vertical recorta el centro, y en el ordenador
+  // además saca siempre 30 imágenes por segundo fijas, aunque la cámara dé menos o de forma
+  // irregular (así el sonido no se desfasa al abrir el vídeo en un editor)
   function flujoParaGrabar() {
-    if (A.formato !== "vertical") return flujo;
+    if (A.formato !== "vertical" && esTactil) return flujo;
     const v = $("miniatura");
     const pista = flujo.getVideoTracks()[0].getSettings();
     // el vídeo ya girado (en el móvil en vertical viene de pie)
     const ancho = v.videoWidth || pista.width || 1920, alto = v.videoHeight || pista.height || 1080;
     // Si la cámara ya da 9:16 (móvil de pie), se graba tal cual, sin recortar
-    if (Math.abs(ancho / alto - 9 / 16) < 0.02) return flujo;
+    if (esTactil && Math.abs(ancho / alto - 9 / 16) < 0.02) return flujo;
     let rw, rh;
-    if (ancho / alto > 9 / 16) { rh = alto; rw = Math.round(alto * 9 / 16 / 2) * 2; }   // sobra por los lados
+    if (A.formato !== "vertical") { rw = Math.round(ancho / 2) * 2; rh = Math.round(alto / 2) * 2; }
+    else if (ancho / alto > 9 / 16) { rh = alto; rw = Math.round(alto * 9 / 16 / 2) * 2; }   // sobra por los lados
     else { rw = ancho; rh = Math.round(ancho * 16 / 9 / 2) * 2; }                    // sobra por arriba y abajo
     lienzo = document.createElement("canvas");
     lienzo.width = rw; lienzo.height = rh;

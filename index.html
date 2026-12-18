@@ -627,22 +627,34 @@
   async function abrirCamara() {
     cerrarCamara();
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no deja usar la cámara.");
-    const video = fps => ({
-      deviceId: A.camara ? { exact: A.camara } : undefined,
+    const video = (fps, exacto = true) => ({
+      deviceId: A.camara ? (exacto ? { exact: A.camara } : { ideal: A.camara }) : undefined,
       facingMode: A.camara ? undefined : "user", // en el móvil, la cámara de delante
       width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: fps
     });
-    const audio = {
-      deviceId: A.micro ? { exact: A.micro } : undefined,
+    const audio = (exacto = true) => ({
+      deviceId: A.micro ? (exacto ? { exact: A.micro } : { ideal: A.micro }) : undefined,
       echoCancellation: false, autoGainControl: false, noiseSuppression: true, channelCount: 1
-    };
-    // Muchas cámaras de portátil solo dan 15-20 FPS en 1080p: antes que eso, mejor 720p a 30 FPS
-    // (con pocas imágenes por segundo el sonido acaba desfasado en muchos editores)
-    try { flujo = await navigator.mediaDevices.getUserMedia({ video: video({ min: 25, ideal: 30 }), audio }); }
-    catch (e) {
-      if (e.name !== "OverconstrainedError" && e.name !== "ConstraintNotSatisfiedError") throw e;
-      flujo = await navigator.mediaDevices.getUserMedia({ video: video({ ideal: 30 }), audio });
+    });
+    // Se prueba de lo más exigente a lo más sencillo, hasta que la cámara acepte uno.
+    // 1.º: 30 FPS aunque sea a menos resolución (muchas cámaras de portátil solo dan 15-20 FPS en 1080p,
+    //      y con pocas imágenes por segundo el sonido acaba desfasado en muchos editores)
+    const intentos = [
+      { video: video({ min: 25, ideal: 30 }), audio: audio() },
+      { video: video({ ideal: 30 }), audio: audio() },
+      { video: video({ ideal: 30 }, false), audio: audio(false) }, // por si la cámara guardada ya no existe
+      { video: true, audio: true }
+    ];
+    let ultimoError;
+    for (const pide of intentos) {
+      try { flujo = await navigator.mediaDevices.getUserMedia(pide); break; }
+      catch (e) {
+        ultimoError = e;
+        // sin permiso, sin cámara u ocupada: no sirve de nada insistir
+        if (["NotAllowedError", "NotReadableError", "SecurityError", "AbortError"].includes(e.name)) throw e;
+      }
     }
+    if (!flujo) throw ultimoError;
     await rellenarDispositivos();
     return flujo;
   }

@@ -138,6 +138,8 @@
   #rec::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #ff3b30;
     animation: parpadeo 1s infinite; }
   @keyframes parpadeo { 50% { opacity: .2; } }
+  #rec.en-pausa { color: #bbb; }
+  #rec.en-pausa::before { background: #888; animation: none; }
 
   #revision { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center;
     justify-content: center; z-index: 10; }
@@ -265,12 +267,13 @@
     <div class="ayuda solo-tactil">
       <b>Toca la pantalla</b> para pausar y ver los botones<br>
       <b>Arrastra con el dedo</b> para mover el texto a mano<br>
-      <b>▶</b> sigue · <b>✕</b> termina<br><br>
+      <b>▶</b> sigue · <b>✕</b> termina<br>
+      Si estás grabando, la pausa también pausa el vídeo: al seguir, continúa en la misma toma.<br><br>
       Consejo: en Safari pulsa <b>Compartir → Añadir a pantalla de inicio</b>. Se abre a pantalla completa como una app.
     </div>
     <h2 class="solo-teclado">Atajos</h2>
     <div class="ayuda solo-teclado">
-      <b>Espacio</b> pausa / sigue<br>
+      <b>Espacio</b> pausa / sigue (si grabas, el vídeo también se pausa y sigue en la misma toma)<br>
       <b>↑ ↓</b> más / menos velocidad<br>
       <b>+ −</b> letra más grande / pequeña<br>
       <b>Rueda del ratón</b> mover a mano<br>
@@ -472,9 +475,11 @@
   }
   function mostrarPausa() {
     $("pausado").style.display = corriendo ? "none" : "block";
+    $("pausado").textContent = (!corriendo && grabadora) ? "❚❚ Pausa · el vídeo también" : "❚❚ Pausa";
     $("m-play").textContent = corriendo ? "❚❚" : "▶";
     $("m-vel").textContent = A.vel;
     // En pausa los botones se quedan a la vista; corriendo se esconden solos
+    sincronizarGrabacion();
     if (!corriendo) { clearTimeout(tRaton); $("barra").classList.remove("escondida"); }
     else ocultarBarraLuego();
   }
@@ -574,7 +579,7 @@
   let trozos = [];
   let tipoArchivo = { mime: "", ext: "webm" };
   let lienzo = null, ctxLienzo = null, bucleLienzo = 0;
-  let inicioGrab = 0, tRec = 0;
+  let inicioGrab = 0, tRec = 0, msGrabados = 0; // inicioGrab = null mientras la grabación está en pausa
   let tomaActual = null;   // { blob, url, nombre }
   let numToma = 0;
 
@@ -690,15 +695,32 @@
     trozos = [];
     grabadora.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
     grabadora.start(1000); // guarda un trozo cada segundo (si algo falla, no se pierde todo)
-    inicioGrab = performance.now();
+    inicioGrab = performance.now(); msGrabados = 0;
+    $("rec").classList.remove("en-pausa");
     $("rec").style.display = "flex";
     $("rec-tiempo").textContent = "0:00";
     clearInterval(tRec);
     tRec = setInterval(() => {
-      const s = Math.floor((performance.now() - inicioGrab) / 1000);
+      const s = Math.floor((msGrabados + (inicioGrab === null ? 0 : performance.now() - inicioGrab)) / 1000);
       $("rec-tiempo").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     }, 250);
     actualizarAtajos();
+  }
+
+  // Pausar el texto pausa también el vídeo; al seguir, continúa en la misma toma
+  function sincronizarGrabacion() {
+    if (!grabadora) return;
+    try {
+      if (!corriendo && grabadora.state === "recording") {
+        grabadora.pause();
+        msGrabados += performance.now() - inicioGrab; inicioGrab = null;
+        $("rec").classList.add("en-pausa");
+      } else if (corriendo && grabadora.state === "paused") {
+        grabadora.resume();
+        inicioGrab = performance.now();
+        $("rec").classList.remove("en-pausa");
+      }
+    } catch {}
   }
 
   function pararGrabacion() {

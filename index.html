@@ -511,25 +511,42 @@
     if (A.atenuar) palabras.forEach((p, k) => p.el.classList.toggle("leida", k < i));
   }
 
-  // Busca dónde está lo último que he dicho dentro del guion
+  // Busca dónde está lo último que he dicho dentro del guion.
+  // Es prudente: las palabras comunes («de», «que», «la»…) casi no cuentan, y cuanto más lejos
+  // está el sitio, más palabras seguidas tienen que coincidir. Así, si improviso, el texto espera.
+  const VACIAS = new Set(("a al algo ante asi aun bien como con cual cuando de del desde donde el ella ellas ellos en entre era eres es esa ese eso esta este esto estos estas fue ha han has hay he la las le les lo los mas me mi mis muy nada ni no nos o os para pero poco por porque que se sea ser si sin sobre son su sus tambien te ti todo tu tus un una uno unos unas va vale y ya yo").split(" "));
+  const peso = w => (VACIAS.has(w) || w.length < 3) ? 0.25 : 1;
+  const iguales = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
+
+  // Cuánto se parecen lo dicho y el trozo del guion que acaba en i (admite palabras de más o de menos)
+  function parecido(dichas, i) {
+    const ini = Math.max(0, i - 9), trozo = palabras.slice(ini, i + 1).map(p => p.norm);
+    const n = dichas.length, m = trozo.length;
+    const t = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let x = 1; x <= n; x++)
+      for (let y = 1; y <= m; y++)
+        t[x][y] = Math.max(t[x - 1][y], t[x][y - 1],
+          iguales(dichas[x - 1], trozo[y - 1]) ? t[x - 1][y - 1] + peso(trozo[y - 1]) : 0);
+    return t[n][m];
+  }
+
   function avanzarCon(texto) {
-    const dichas = texto.split(/\s+/).map(normalizar).filter(Boolean).slice(-6);
+    const dichas = texto.split(/\s+/).map(normalizar).filter(Boolean).slice(-7);
     if (!dichas.length) return;
-    let mejor = -1, mejorPuntos = 0;
-    const desde = Math.max(0, indice - 5), hasta = Math.min(palabras.length, indice + 30);
-    for (let i = desde; i < hasta; i++) {
-      // ¿las últimas palabras dichas coinciden terminando en i?
-      let puntos = 0;
-      for (let k = 0; k < dichas.length; k++) {
-        const j = i - (dichas.length - 1 - k);
-        if (j < 0) continue;
-        if (palabras[j].norm === dichas[k]) puntos += 1 + k * 0.2; // las más recientes pesan más
-      }
-      // penaliza saltos grandes
-      puntos -= Math.abs(i - indice) * 0.02;
-      if (puntos > mejorPuntos) { mejorPuntos = puntos; mejor = i; }
+    const ultimas = dichas.slice(-2);
+    let mejor = -1, mejorNota = -Infinity;
+    const hasta = Math.min(palabras.length, indice + 25);
+    for (let i = Math.max(0, indice - 1); i < hasta; i++) {
+      // lo último que he dicho tiene que estar justo aquí
+      if (!ultimas.some(d => iguales(d, palabras[i].norm))) continue;
+      const puntos = parecido(dichas, i);
+      const salto = i + 1 - indice;
+      const necesita = salto <= 4 ? 1 : salto <= 12 ? 2 : 3;
+      if (puntos < necesita) continue;
+      const nota = puntos - salto * 0.03;
+      if (nota > mejorNota) { mejorNota = nota; mejor = i; }
     }
-    if (mejor >= 0 && mejorPuntos >= 1.2 && mejor + 1 >= indice) {
+    if (mejor >= 0 && mejor + 1 >= indice) {
       indice = mejor + 1;
       irAPalabra(indice);
     }
